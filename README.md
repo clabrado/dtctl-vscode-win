@@ -1,5 +1,11 @@
 # dtctl for VS Code — Windows Launcher
 
+---
+
+> **Disclaimer:** This is an independent community tool and is not an official product of Dynatrace or Microsoft. It is not supported, endorsed, or warranted by either company. Use at your own discretion. Do not contact Dynatrace or Microsoft support regarding this extension.
+
+---
+
 Zero-install Dynatrace Platform tooling inside VS Code. No CLI, no admin rights, no installer.
 
 ## Requirements
