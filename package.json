@@ -1,0 +1,834 @@
+{
+  "name": "dtctl-vscode",
+  "displayName": "dtctl \u2014 Dynatrace Platform Tools",
+  "description": "Zero-install Dynatrace Platform + Classic API management for VS Code. DQL runner, resource explorer, GitHub Copilot Chat tools, and MCP server \u2014 no local CLI required.",
+  "version": "0.2.0",
+  "publisher": "dtctl-tools",
+  "engines": {
+    "vscode": "^1.101.0",
+    "node": ">=18.0.0"
+  },
+  "main": "./dist/extension.js",
+  "browser": "./dist/extension.web.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "dtctl.login",
+        "title": "Login (browser)",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.logout",
+        "title": "Logout (browser login)",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.addProfile",
+        "title": "dtctl: Add Tenant Profile",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.switchProfile",
+        "title": "dtctl: Switch Active Profile",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.removeProfile",
+        "title": "dtctl: Remove Profile",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.openQueryRunner",
+        "title": "dtctl: Open DQL Query Runner",
+        "category": "dtctl",
+        "icon": "$(search)"
+      },
+      {
+        "command": "dtctl.runQuery",
+        "title": "dtctl: Run DQL Query",
+        "category": "dtctl",
+        "icon": "$(play)"
+      },
+      {
+        "command": "dtctl.whoami",
+        "title": "dtctl: Show Current User",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.contexts",
+        "title": "dtctl: List Profiles",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.findResource",
+        "title": "dtctl: Find Resource",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.getResource",
+        "title": "dtctl: Get Resource by ID",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.applyFile",
+        "title": "dtctl: Apply Resource from File",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.refreshTree",
+        "title": "dtctl: Refresh Explorer",
+        "category": "dtctl",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dtctl.copyMcpConfig",
+        "title": "dtctl: Copy MCP Server Config",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.exportQueryCSV",
+        "title": "dtctl: Export Query Results as CSV",
+        "category": "dtctl"
+      },
+      {
+        "command": "dtctl.openQueryRunnerFixture",
+        "title": "dtctl: Open DQL Runner with Fixture Data (test)",
+        "category": "dtctl"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "dtctl.tenantExplorer",
+          "name": "Dynatrace Tenants",
+          "contextualTitle": "Dynatrace",
+          "icon": "$(server)",
+          "when": "true"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dtctl-sidebar",
+          "title": "Dynatrace",
+          "icon": "$(server)"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "dtctl.openQueryRunner",
+          "when": "view == dtctl.tenantExplorer",
+          "group": "navigation"
+        },
+        {
+          "command": "dtctl.refreshTree",
+          "when": "view == dtctl.tenantExplorer",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "dtctl.runQuery",
+          "when": "dtctl.connected"
+        },
+        {
+          "command": "dtctl.applyFile",
+          "when": "dtctl.allowWriteTools"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "dtctl",
+      "properties": {
+        "dtctl.defaultProfile": {
+          "type": "string",
+          "default": "",
+          "description": "Name of the default tenant profile to activate on startup. Leave empty to prompt on first use.",
+          "scope": "window"
+        },
+        "dtctl.allowWriteTools": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable write and destructive tools (dtctl_apply, dtctl_share, dtctl_delete, dtctl_exec, dtctl_restore) for agent access. Disabled by default to prevent accidental modifications. Requires confirmation prompts for all write operations.",
+          "scope": "window"
+        },
+        "dtctl.queryDefaultLimit": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Default row limit for DQL queries run from the query runner webview.",
+          "scope": "window"
+        },
+        "dtctl.queryDefaultTimeframe": {
+          "type": "string",
+          "default": "now-2h/now",
+          "description": "Default timeframe for DQL queries. ISO 8601 interval or DT relative format.",
+          "scope": "window"
+        },
+        "dtctl.loginScopeLevel": {
+          "type": "string",
+          "enum": [
+            "readonly",
+            "readwrite-mine",
+            "readwrite-all",
+            "dangerously-unrestricted"
+          ],
+          "enumDescriptions": [
+            "Read-only scopes (default, recommended).",
+            "Read plus write/delete of resources you own.",
+            "Read plus write/delete of all resources.",
+            "Every scope dtctl knows about. Only for deliberate admin work."
+          ],
+          "default": "readonly",
+          "markdownDescription": "OAuth scope level requested by **dtctl: Login (browser)**. Defaults to read-only; writes are opt-in and mirror dtctl safety levels. Changing this takes effect on the next login."
+        },
+        "dtctl.oauthClientId": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Override the OAuth client ID used by browser login. Leave empty to use the first-party `dt0s12.dtctl-*` public clients (one per SSO environment). Set this only if your organisation issues a dedicated public OAuth client for this extension."
+        }
+      }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "dtctl.mcp",
+        "label": "dtctl MCP Server (Dynatrace Platform Tools)"
+      }
+    ],
+    "languageModelTools": [
+      {
+        "name": "dtctl_query",
+        "displayName": "Execute DQL Query",
+        "modelDescription": "Execute a DQL (Dynatrace Query Language) query against the connected tenant. Supports full DQL syntax including fetch, filter, summarize, sort, limit. Returns JSON, CSV, or table format. Paginates large results automatically via resultToken.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtquery",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "description": "DQL query to execute against the connected tenant"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 50,
+              "description": "Maximum result rows (1\u20131000)"
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv",
+                "table"
+              ],
+              "default": "json",
+              "description": "Output format"
+            },
+            "timeframe": {
+              "type": "string",
+              "description": "ISO 8601 interval or relative DT timeframe, e.g. \"now-2h/now\""
+            },
+            "pageToken": {
+              "type": "string",
+              "description": "Continuation token from a previous truncated query result"
+            },
+            "pageOffset": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "description": "Row offset for page continuation"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_verify",
+        "displayName": "Verify DQL Query",
+        "modelDescription": "Validate a DQL query for syntax correctness without returning results. Returns column names and metadata. Useful before running a heavy query.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtverify",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "description": "DQL query to validate (does not execute)"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_get",
+        "displayName": "Get Resource",
+        "modelDescription": "Fetch a single Dynatrace resource by type and ID. Supports: dashboard, notebook, workflow, slo, bucket, app, settings, entity.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtget",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook",
+                "workflow",
+                "slo",
+                "bucket",
+                "app",
+                "settings",
+                "entity"
+              ],
+              "description": "Dynatrace resource type"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resource ID"
+            }
+          },
+          "required": [
+            "resource",
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_describe",
+        "displayName": "Describe Resource Schema",
+        "modelDescription": "Describe the schema for a resource type or Settings 2.0 schema ID (e.g. \"builtin:service.topx\"). Returns field definitions and constraints.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtdescribe",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resource type, Settings 2.0 schema ID (e.g. \"builtin:service.topx\"), or entity type"
+            }
+          },
+          "required": [
+            "resource"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_history",
+        "displayName": "Get Resource Version History",
+        "modelDescription": "List version history for a dashboard or notebook document. Returns version slugs suitable for use with dtctl_restore.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dthistory",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook"
+              ],
+              "description": "Document resource type"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Document ID"
+            }
+          },
+          "required": [
+            "resource",
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_find",
+        "displayName": "Find Resources",
+        "modelDescription": "List or search for resources of a given type. Supports filter expressions and pagination via nextPageKey. Resource types: dashboard, notebook, workflow, slo, bucket, app, settings, entity.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtfind",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook",
+                "workflow",
+                "slo",
+                "bucket",
+                "app",
+                "settings",
+                "entity"
+              ],
+              "description": "Dynatrace resource type"
+            },
+            "filter": {
+              "type": "string",
+              "description": "Filter expression: DQL entitySelector or text search depending on resource type"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "Maximum results"
+            },
+            "nextPageKey": {
+              "type": "string",
+              "description": "Pagination key from previous response"
+            }
+          },
+          "required": [
+            "resource"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_logs",
+        "displayName": "Query Log Records",
+        "modelDescription": "Query Dynatrace log records using DQL. Defaults to last 1 hour if no timeframe is specified. Returns structured log records with severity, timestamp, and content.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtlogs",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "DQL fetch logs expression, e.g. \"fetch logs | filter status == \\\"ERROR\\\"\""
+            },
+            "timeframe": {
+              "type": "string",
+              "description": "ISO 8601 interval or relative DT timeframe, e.g. \"now-2h/now\""
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100,
+              "description": "Maximum result rows (1\u20131000)"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_whoami",
+        "displayName": "Current User & Profile",
+        "modelDescription": "Return the active profile name, tenant URL, auth kind, and current user information. Use this to confirm which tenant the agent is connected to.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtwhoami",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_contexts",
+        "displayName": "List Configured Profiles",
+        "modelDescription": "List all configured dtctl tenant profiles, indicating which is currently active. Equivalent to `dtctl contexts list`.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtcontexts",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "includeActive": {
+              "type": "boolean",
+              "default": true,
+              "description": "Mark which profile is currently active"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_commands",
+        "displayName": "List Available Commands",
+        "modelDescription": "Return the machine-readable catalog of all available dtctl-vscode tool verbs with names, tiers, and descriptions. Mirrors `dtctl commands --brief -o json`.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtcommands",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "read"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "brief": {
+              "type": "boolean",
+              "default": true,
+              "description": "Return brief listing (name + description only)"
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write",
+                "destructive",
+                "all"
+              ],
+              "default": "all",
+              "description": "Filter by tool tier"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "dtctl_apply",
+        "displayName": "Apply Resource",
+        "modelDescription": "Create or update a Dynatrace resource (dashboard, notebook, workflow, settings object). Requires dtctl.allowWriteTools to be enabled. Provide the full document JSON body; omit id to create new.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtapply",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "write"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook",
+                "workflow",
+                "settings"
+              ],
+              "description": "Writeable resource type"
+            },
+            "id": {
+              "type": "string",
+              "description": "Resource ID \u2014 omit to create new, provide to upsert existing"
+            },
+            "document": {
+              "type": "object",
+              "additionalProperties": {},
+              "description": "Full resource document to apply (JSON body)"
+            }
+          },
+          "required": [
+            "resource",
+            "document"
+          ],
+          "additionalProperties": false
+        },
+        "confirmationMessages": {
+          "title": "Apply Resource",
+          "message": "Apply/upsert {resource} on tenant {tenant}?"
+        }
+      },
+      {
+        "name": "dtctl_share",
+        "displayName": "Share Document",
+        "modelDescription": "Grant a user or group view or edit access to a dashboard or notebook. Requires dtctl.allowWriteTools to be enabled.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtshare",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "write"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook"
+              ],
+              "description": "Document resource type (Document API)"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Document ID"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "description": "User ID or group ID to share with"
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "view",
+                "edit"
+              ],
+              "default": "view",
+              "description": "Access level to grant"
+            }
+          },
+          "required": [
+            "resource",
+            "id",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        "confirmationMessages": {
+          "title": "Share Document",
+          "message": "Share {resource} {id} with {target} on tenant {tenant}?"
+        }
+      },
+      {
+        "name": "dtctl_unshare",
+        "displayName": "Revoke Document Share",
+        "modelDescription": "Revoke access to a dashboard or notebook for a specified user or group. Requires dtctl.allowWriteTools to be enabled.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtunshare",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "write"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook"
+              ],
+              "description": "Document resource type (Document API)"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Document ID"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "description": "User ID or group ID to revoke access from"
+            }
+          },
+          "required": [
+            "resource",
+            "id",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        "confirmationMessages": {
+          "title": "Revoke Document Share",
+          "message": "Revoke access to {resource} {id} for {target} on tenant {tenant}?"
+        }
+      },
+      {
+        "name": "dtctl_delete",
+        "displayName": "Delete Resource",
+        "modelDescription": "Permanently delete a Dynatrace resource. THIS IS IRREVERSIBLE. Requires dtctl.allowWriteTools to be enabled AND confirm: true in the input. Supported types: dashboard, notebook, workflow, slo, settings.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtdelete",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "destructive"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook",
+                "workflow",
+                "slo",
+                "settings"
+              ],
+              "description": "Deletable resource type"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Resource ID to permanently delete"
+            },
+            "confirm": {
+              "type": "boolean",
+              "const": true,
+              "description": "Must be true \u2014 explicit confirmation that this is intentional"
+            }
+          },
+          "required": [
+            "resource",
+            "id",
+            "confirm"
+          ],
+          "additionalProperties": false
+        },
+        "confirmationMessages": {
+          "title": "Delete Resource",
+          "message": "PERMANENTLY DELETE {resource} {id} on tenant {tenant}? This cannot be undone."
+        }
+      },
+      {
+        "name": "dtctl_exec",
+        "displayName": "Execute Workflow",
+        "modelDescription": "Trigger an immediate execution of a Dynatrace workflow. Requires dtctl.allowWriteTools to be enabled AND confirm: true in the input. Production workflows may cause real-world side effects.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtexec",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "destructive"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Workflow ID to execute"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {},
+              "description": "Optional execution input parameters"
+            },
+            "confirm": {
+              "type": "boolean",
+              "const": true,
+              "description": "Must be true \u2014 explicit confirmation that this is intentional"
+            }
+          },
+          "required": [
+            "id",
+            "confirm"
+          ],
+          "additionalProperties": false
+        },
+        "confirmationMessages": {
+          "title": "Execute Workflow",
+          "message": "Execute workflow {id} on tenant {tenant}? This may have production side-effects."
+        }
+      },
+      {
+        "name": "dtctl_restore",
+        "displayName": "Restore Document Version",
+        "modelDescription": "Restore a dashboard or notebook to a prior version. Requires dtctl.allowWriteTools to be enabled AND confirm: true in the input. The current version is overwritten.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "dtrestore",
+        "tags": [
+          "dynatrace",
+          "observability",
+          "destructive"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "resource": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "notebook"
+              ],
+              "description": "Document resource type"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Document ID"
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Version slug to restore"
+            },
+            "confirm": {
+              "type": "boolean",
+              "const": true,
+              "description": "Must be true \u2014 explicit confirmation that this is intentional"
+            }
+          },
+          "required": [
+            "resource",
+            "id",
+            "version",
+            "confirm"
+          ],
+          "additionalProperties": false
+        },
+        "confirmationMessages": {
+          "title": "Restore Document Version",
+          "message": "Restore {resource} {id} to version {version} on tenant {tenant}? Current version will be overwritten."
+        }
+      }
+    ]
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ]
+}
